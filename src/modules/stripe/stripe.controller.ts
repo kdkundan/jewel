@@ -5,8 +5,8 @@ import { createError } from "../../utils/error";
 import { response } from "../../utils/responses";
 
 import {
-  createCheckoutSession,
   type CheckoutSessionItem,
+  createCheckoutSession,
 } from "./stripe.service";
 
 export const initializeStripePayment = asyncHandler(
@@ -38,10 +38,7 @@ export const initializeStripePayment = asyncHandler(
         name?: string;
       };
 
-      if (
-        typeof itemObj.quantity !== "number" ||
-        itemObj.quantity <= 0
-      ) {
+      if (typeof itemObj.quantity !== "number" || itemObj.quantity <= 0) {
         throw createError(400, "Quantity must be a positive number");
       }
 
