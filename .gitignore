@@ -4,7 +4,7 @@
 /node_modules
 
 # using yarn.lock instead
-# package-lock.json
+package-lock.json
 yarn.lock
 
 # log

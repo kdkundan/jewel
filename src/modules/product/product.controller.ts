@@ -16,7 +16,7 @@ export const createProduct = asyncHandler(
 export const getProducts = asyncHandler(
   async (_req: Request, res: Response) => {
     const result = await productService.getAllProducts();
-    response(res, result);
+    response(res, result, 200);
   }
 );
 
@@ -25,6 +25,6 @@ export const getProductById = asyncHandler(
     const { id } = req.params;
     if (!id) throw { status: 400, message: "Product ID is required" };
     const result = await productService.getProductById(id);
-    response(res, result);
+    response(res, result, 200);
   }
 );

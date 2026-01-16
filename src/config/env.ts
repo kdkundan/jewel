@@ -55,6 +55,10 @@ const envSchema = z.object({
   KEYCLOAK_JWKS_URI: z.string().url(),
   KEYCLOAK_ISSUER: z.string().url(),
   KEYCLOAK_AUDIENCE: z.string().optional(), // Audience check is good practice
+
+  // Stripe
+  STRIPE_PRIVATE_KEY: z.string().optional(),
+  CLIENT_URL: z.string().url().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
