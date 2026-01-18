@@ -19,7 +19,7 @@ const resolveStatus = (err: ErrorWithStatus): number => {
 
 export const errorHandler = (
   err: unknown,
-  _req: Request,
+  req: Request,
   res: Response,
   _next: NextFunction
 ) => {
@@ -32,20 +32,58 @@ export const errorHandler = (
       ? err
       : "Internal server error";
 
+  // If headers are already sent, the response was likely sent successfully
+  // and this error is from a post-send issue (like stream error)
+  if (res.headersSent) {
+    logger.warn(
+      {
+        err,
+        status,
+        stack: err instanceof Error ? err.stack : undefined,
+        url: req.url,
+        method: req.method,
+        headersSent: res.headersSent,
+        errorName: err instanceof Error ? err.name : typeof err,
+      },
+      "Error after response sent (response likely successful)"
+    );
+    return; // Don't try to send error response if headers already sent
+  }
+
   logger.error(
     {
       err,
       status,
       stack: err instanceof Error ? err.stack : undefined,
+      url: req.url,
+      method: req.method,
+      headersSent: res.headersSent,
+      errorName: err instanceof Error ? err.name : typeof err,
     },
     "Request failed"
   );
 
-  response(
-    res,
-    {
-      message,
-    },
-    status
-  );
+  // Only send error response if headers haven't been sent
+  try {
+    response(
+      res,
+      {
+        message,
+      },
+      status
+    );
+  } catch (responseError: any) {
+    logger.error(
+      {
+        error: {
+          name: responseError.name,
+          message: responseError.message,
+          stack: responseError.stack,
+        },
+        originalError: message,
+        headersSent: res.headersSent,
+      },
+      "Failed to send error response"
+    );
+  }
 };

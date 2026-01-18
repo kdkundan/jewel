@@ -1,123 +1,129 @@
 import { NextFunction, Request, Response } from "express";
-import jwt, { JwtHeader, SigningKeyCallback } from "jsonwebtoken";
-import jwksClient from "jwks-rsa";
+import jwt from "jsonwebtoken";
 
 import { appConfig } from "../config/env";
 import { User } from "../modules/user/user.model";
 import { createError } from "../utils/error";
+import { logger } from "../utils/logger";
 
 // --- Types ---
-interface RealmAccess {
-  roles: string[];
+export interface JWTUser {
+  userId: string;
+  email: string;
+  role: string;
+  iat?: number;
+  exp?: number;
 }
 
-interface ResourceAccess {
-  [key: string]: {
-    roles: string[];
-  };
-}
-
-export interface KeycloakUser {
-  preferred_username?: string;
-  realm_access?: RealmAccess;
-  resource_access?: ResourceAccess;
-  sub: string;
-  [key: string]: any;
-}
-
-// --- JWKS Client Setup ---
-const client = jwksClient({
-  jwksUri: appConfig.env.KEYCLOAK_JWKS_URI,
-});
-
-// Function to retrieve the signing key from Keycloak
-function getKey(header: JwtHeader, callback: SigningKeyCallback) {
-  client.getSigningKey(header.kid, (err, key) => {
-    if (err) {
-      return callback(err);
-    }
-    const signingKey = key?.getPublicKey();
-    callback(null, signingKey);
-  });
-}
-
-// --- Middleware: Verify JWT ---
+// --- Middleware: Verify JWT from Cookie ---
 export const authenticate = (
   req: Request,
   _res: Response,
   next: NextFunction
 ) => {
-  const authHeader = req.headers.authorization;
+  logger.debug("authenticate: Starting authentication", {
+    hasCookies: !!req.cookies,
+    cookieKeys: req.cookies ? Object.keys(req.cookies) : [],
+  });
 
-  if (!authHeader?.startsWith("Bearer ")) {
-    return next(createError(401, "No valid Authorization header provided"));
+  // Get token from cookie
+  const token = req.cookies?.accessToken;
+
+  if (!token) {
+    logger.warn("authenticate: No access token in cookies", {
+      cookies: req.cookies,
+    });
+    return next(createError(401, "No access token provided"));
   }
 
-  const parts = authHeader.split(" ");
-  if (parts.length !== 2 || parts[0] !== "Bearer") {
-    return next(createError(401, "Format is Bearer <token>"));
-  }
-  const token = parts[1] as string;
+  try {
+    logger.debug("authenticate: Verifying JWT token");
+    // Verify JWT token
+    const decoded = jwt.verify(token, appConfig.env.JWT_SECRET) as JWTUser;
+    logger.debug("authenticate: Token verified", {
+      userId: decoded.userId,
+      email: decoded.email,
+    });
 
-  const verifyOptions: jwt.VerifyOptions = {
-    issuer: appConfig.env.KEYCLOAK_ISSUER,
-    ignoreExpiration: false,
-  };
+    // Fetch user from database to ensure they still exist and are active
+    User.findById(decoded.userId)
+      .populate("profileId")
+      .populate("phoneId")
+      .then((user) => {
+        logger.debug("authenticate: User query completed", {
+          userId: decoded.userId,
+          found: !!user,
+          hasProfile: !!user?.profileId,
+          hasPhone: !!user?.phoneId,
+        });
 
-  // Only check audience if configured
-  if (appConfig.env.KEYCLOAK_AUDIENCE) {
-    verifyOptions.audience = appConfig.env.KEYCLOAK_AUDIENCE;
-  }
-
-  jwt.verify(
-    token,
-    getKey,
-    verifyOptions,
-    (
-      err: jwt.VerifyErrors | null,
-      decoded: string | jwt.JwtPayload | undefined
-    ) => {
-      if (err) {
-        // Differentiate between expired and invalid
-        if (err.name === "TokenExpiredError") {
-          return next(createError(401, "Token expired"));
+        if (!user) {
+          logger.warn("authenticate: User not found in database", {
+            userId: decoded.userId,
+          });
+          return next(createError(401, "User not found"));
         }
-        return next(createError(401, "Invalid token"));
-      }
 
-      // Keycloak tokens are JwtPayload objects
-      if (!decoded || typeof decoded === "string") {
-        return next(createError(401, "Invalid token payload"));
-      }
+        if (user.status !== "active") {
+          logger.warn("authenticate: User account not active", {
+            userId: decoded.userId,
+            status: user.status,
+          });
+          return next(createError(403, "Account is not active"));
+        }
 
-      const keycloakUser = decoded as KeycloakUser;
+        // Attach user info to request
+        req.user = {
+          _id: user._id.toString(),
+          email: user.email,
+          role: user.role,
+          ...decoded,
+        };
 
-      // Attempt to link with local DB user
-      // Note: This adds a DB call to every authenticated request.
-      User.findOne({ keycloakId: keycloakUser.sub })
-        .then((user) => {
-          if (user) {
-            // Merge local user props mainly _id and role
-            req.user = {
-              ...keycloakUser,
-              _id: user._id.toString(), // Ensure string ID for controller compatibility
-              // role: user.role, // Optional: sync role?
-            };
-          } else {
-            req.user = keycloakUser;
-          }
-          next();
-        })
-        .catch((dbErr) => next(dbErr));
+        logger.debug("authenticate: Authentication successful", {
+          userId: req.user._id,
+          email: req.user.email,
+        });
+
+        next();
+      })
+      .catch((dbErr) => {
+        logger.error("authenticate: Database error", {
+          userId: decoded.userId,
+          error: {
+            name: dbErr.name,
+            message: dbErr.message,
+            stack: dbErr.stack,
+          },
+        });
+        next(dbErr);
+      });
+  } catch (err) {
+    if (err instanceof jwt.TokenExpiredError) {
+      logger.warn("authenticate: Token expired");
+      return next(createError(401, "Token expired"));
     }
-  );
+    if (err instanceof jwt.JsonWebTokenError) {
+      logger.warn("authenticate: Invalid token", {
+        error: err.message,
+      });
+      return next(createError(401, "Invalid token"));
+    }
+    logger.error("authenticate: Unexpected error", {
+      error: {
+        name: (err as Error).name,
+        message: (err as Error).message,
+        stack: (err as Error).stack,
+      },
+    });
+    return next(createError(401, "Authentication failed"));
+  }
 };
 
 // --- Middleware: Require Role (RBAC) ---
-// Checks for 'admin' role in realm_access by default, or you can check generic roles
 export const requireRole = (role: string) => {
   return (req: Request, _res: Response, next: NextFunction) => {
-    if (!req.user || !req.user.realm_access?.roles?.includes(role)) {
+    if (!req.user || req.user.role !== role) {
       return next(createError(403, `Requires ${role} role`));
     }
     next();

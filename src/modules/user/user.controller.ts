@@ -10,15 +10,10 @@ import { IUser, UserStatus } from "./user.types"; // Updated import
 // Helper to get userId from request (assuming auth middleware populates this)
 const getUserId = (req: Request) => {
   const user = req.user as Partial<IUser>; // Type is now available
-  if (!user || (!user._id && !user.keycloakId))
-    // Changed sub to keycloakId based on model, or keep sub if it comes from JWT
+  if (!user || !user._id) {
     throw createError(401, "User not authenticated");
-
-  // If we have local DB ID in token context (best case)
-  // If we have local DB ID in token context (best case)
-  if (user._id) return String(user._id);
-  // If we only have Keycloak ID (sub), we might need to resolve it.
-  return user._id ? String(user._id) : undefined;
+  }
+  return String(user._id);
 };
 
 export const register = asyncHandler(async (req: Request, res: Response) => {
@@ -30,9 +25,12 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
 
 export const getMe = asyncHandler(async (req: Request, res: Response) => {
   const userId = getUserId(req);
-  if (!userId) throw createError(401, "User not found");
-  const profile = await userService.getUserById(userId);
-  response(res, profile);
+  if (!userId) {
+    throw createError(401, "User not found");
+  }
+
+  const user = await userService.getUserById(userId);
+  response(res, user);
 });
 
 export const updateMe = asyncHandler(async (req: Request, res: Response) => {

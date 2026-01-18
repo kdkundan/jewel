@@ -46,12 +46,12 @@ const ProfileSchema = new Schema<IProfile>(
 const UserSchema = new Schema<IUser>(
   {
     email: { type: String, required: true, unique: true, index: true },
+    password: { type: String, required: true, select: false },
     role: {
       type: String,
       enum: ["customer", "admin", "staff", "guest"],
       default: "customer",
     },
-    keycloakId: { type: String, required: true, unique: true },
     authProvider: { type: String, default: "email" },
     phoneId: { type: Schema.Types.ObjectId, ref: "Phone" },
     profileId: { type: Schema.Types.ObjectId, ref: "Profile" },

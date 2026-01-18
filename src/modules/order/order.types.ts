@@ -1,6 +1,7 @@
 import { Document, Types } from "mongoose";
 
 export enum OrderStatus {
+  IN_CART = "in_cart",
   PENDING = "pending",
   CONFIRMED = "confirmed",
   COMPLETED = "completed",

@@ -51,10 +51,9 @@ const envSchema = z.object({
 
   INTERNAL_HMAC_SECRET: z.string().optional(),
 
-  // Keycloak
-  KEYCLOAK_JWKS_URI: z.string().url(),
-  KEYCLOAK_ISSUER: z.string().url(),
-  KEYCLOAK_AUDIENCE: z.string().optional(), // Audience check is good practice
+  // JWT Auth
+  JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
+  JWT_EXPIRES_IN: z.string().default("7d"),
 
   // Stripe
   STRIPE_PRIVATE_KEY: z.string().optional(),

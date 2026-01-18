@@ -45,8 +45,8 @@ export enum UserStatus {
 
 export interface IUser extends Document {
   email: string;
+  password: string;
   role: string; // 'customer', 'admin', 'staff', 'guest'
-  keycloakId: string;
   authProvider: string; // 'email', 'google', 'phone'
   phoneId?: Types.ObjectId;
   profileId?: Types.ObjectId;

@@ -1,3 +1,4 @@
+import cookieParser from "cookie-parser";
 import cors, { type CorsOptions } from "cors";
 import express, { type Express } from "express";
 import rateLimit from "express-rate-limit";
@@ -89,6 +90,8 @@ export const setupPlugins = (app: Express) => {
       extended: true,
     })
   );
+
+  app.use(cookieParser());
 
   app.set("query parser", "simple");
 };
